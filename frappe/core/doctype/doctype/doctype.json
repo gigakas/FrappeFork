@@ -40,6 +40,12 @@
   "beta",
   "is_virtual",
   "queue_in_background",
+  "enable_snapshots",
+  "sb1",
+  "naming_rule",
+  "autoname",
+  "allow_rename",
+  "column_break_15",
   "description",
   "form_settings_section",
   "image_field",
@@ -659,6 +665,13 @@
    "fieldname": "sender_name_field",
    "fieldtype": "Data",
    "label": "Sender Name Field"
+  },
+  {
+   "default": "0",
+   "description": "If enabled, Snapshot will be stored on every save, applicable only for draft mode.",
+   "fieldname": "enable_snapshots",
+   "fieldtype": "Check",
+   "label": "Enable Snapshots"
   },
   {
    "fieldname": "permissions_tab",

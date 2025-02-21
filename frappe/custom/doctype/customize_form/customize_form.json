@@ -23,6 +23,7 @@
   "allow_auto_repeat",
   "allow_import",
   "queue_in_background",
+  "enable_snapshots",
   "naming_section",
   "naming_rule",
   "autoname",
@@ -399,6 +400,13 @@
    "fieldname": "sender_name_field",
    "fieldtype": "Data",
    "label": "Sender Name Field"
+  },
+  {
+   "default": "0",
+   "description": "If enabled, Snapshot will be stored on every save, applicable only for draft mode.",
+   "fieldname": "enable_snapshots",
+   "fieldtype": "Check",
+   "label": "Enable Snapshots"
   }
  ],
  "hide_toolbar": 1,
