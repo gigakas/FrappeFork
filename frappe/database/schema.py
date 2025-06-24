@@ -10,6 +10,45 @@ SPECIAL_CHAR_PATTERN = re.compile(r"[\W]", flags=re.UNICODE)
 
 VARCHAR_CAST_PATTERN = re.compile(r"varchar\(([\d]+)\)")
 
+def is_link_doctype_autoincrement(doctype):
+
+	try:
+		linkMeta = frappe.get_meta(doctype, False)
+		if linkMeta.get('autoname') == 'autoincrement':
+			return True
+	except frappe.DoesNotExistError:
+		import os
+		from frappe.model.sync import get_doc_files
+		from frappe.modules.import_file import read_doc_from_file
+		apps = frappe.get_installed_apps()
+		apps.append(frappe.flags.in_install)		
+		for app_name in apps:
+			for module_name in frappe.local.app_modules.get(app_name) or []:
+				folder = os.path.dirname(frappe.get_module(app_name + "." + module_name).__file__)
+				files=[]
+				files = get_doc_files(files=files, start_path=folder)
+
+				l = len(files)
+
+				if l:
+					for i, doc_path in enumerate(files):	
+						try:
+							docs = read_doc_from_file(doc_path)
+						except OSError:
+							print(f"{doc_path} missing")
+							return
+												
+						if docs:
+							if not isinstance(docs, list):
+								docs = [docs]
+
+							for doc in docs:
+								if "autoname" in doc:									
+									if doc["name"] == doctype and doc["autoname"] == 'autoincrement' :
+										return True
+	return False
+
+
 
 class InvalidColumnName(frappe.ValidationError):
 	pass
@@ -200,6 +239,11 @@ class DbColumn:
 		self.unique = unique
 		self.precision = precision
 		self.not_nullable = not_nullable
+		self.linkcolumndatatype = None
+
+		if fieldtype == "Link" and options != "[Select]":				
+			if is_link_doctype_autoincrement(options):
+				self.linkcolumndatatype = 'Long Int'
 
 	def get_definition(self, for_modification=False):
 		column_def = get_definition(
@@ -207,6 +251,7 @@ class DbColumn:
 			precision=self.precision,
 			length=self.length,
 			options=self.options,
+			linkcolumndatatype=self.linkcolumndatatype
 		)
 
 		if not column_def:
@@ -252,7 +297,7 @@ class DbColumn:
 		return column_def
 
 	def build_for_alter_table(self, current_def):
-		column_type = get_definition(self.fieldtype, self.precision, self.length)
+		column_type = get_definition(self.fieldtype, self.precision, self.length,linkcolumndatatype=self.linkcolumndatatype)
 
 		# no columns
 		if not column_type:
@@ -363,8 +408,11 @@ def validate_column_length(fieldname):
 		frappe.throw(_("Fieldname is limited to 64 characters ({0})").format(fieldname))
 
 
-def get_definition(fieldtype, precision=None, length=None, *, options=None):
-	d = frappe.db.type_map.get(fieldtype)
+def get_definition(fieldtype, precision=None, length=None, *, options=None,linkcolumndatatype=None):
+	if(linkcolumndatatype) :
+		d = frappe.db.type_map.get(linkcolumndatatype)
+	else:
+		d = frappe.db.type_map.get(fieldtype)
 
 	if (
 		fieldtype == "Link"
