@@ -410,7 +410,9 @@ function add_files(file_array) {
 		.map((file) => {
 			let is_image = file.type.startsWith("image");
 			let size_kb = file.size / 1024;
-			const is_private = props.attachments_must_be_private ? true : !props.make_attachments_public
+			const is_private = props.attachments_must_be_private
+				? true
+				: !props.make_attachments_public;
 
 			return {
 				file_obj: file,
