@@ -180,6 +180,7 @@
 		.avatar {
 			height: 32px;
 			width: 32px;
+			margin-top: 1px;
 		}
 		.frappe-control {
 			padding-right: 0;
@@ -513,7 +514,6 @@
 }
 .form-tab-content {
 	scroll-margin-top: calc(var(--navbar-height) + 52px);
-	margin-top: var(--margin-sm);
 }
 .form-tabs-sticky-up {
 	top: calc(var(--navbar-height) - 1px);
