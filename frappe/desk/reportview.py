@@ -376,6 +376,7 @@ def export_query():
 
 	form_params = get_form_params()
 	form_params["limit_page_length"] = None
+
 	form_params["as_list"] = True
 	doctype = form_params.pop("doctype")
 	if isinstance(form_params["fields"], list):

@@ -87,6 +87,12 @@ def get_meta(doctype: "str | DocType", cached: bool = True) -> "_Meta":
 		return meta
 
 	meta = Meta(doctype)
+
+	if meta.name not in meta.special_doctypes:
+		from frappe.desk.form.meta import mask_protected_fields
+
+		meta = mask_protected_fields(meta)
+
 	key = f"doctype_meta::{meta.name}"
 	frappe.client_cache.set_value(key, meta)
 	return meta
@@ -192,6 +198,9 @@ class Meta(Document):
 
 	def get_dynamic_link_fields(self):
 		return self._dynamic_link_fields
+
+	def get_masked_fields(self):
+		return self.get("fields", {"mask_readonly": 1})
 
 	@cached_property
 	def _dynamic_link_fields(self):
