@@ -281,8 +281,7 @@ frappe.ui.form.on("User", {
 		frm.trigger("time_zone");
 		if (doc.role_profiles.length > 0) {
 			$(".deselect-all, .select-all").prop("disabled", true);
-		}
-		else {
+		} else {
 			$(".deselect-all, .select-all").prop("disabled", false);
 		}
 	},
