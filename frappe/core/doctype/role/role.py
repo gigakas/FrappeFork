@@ -2,6 +2,7 @@
 # License: MIT. See LICENSE
 
 import frappe
+from frappe.core.page.permission_manager.permission_manager import add, get_permissions, update
 from frappe.model.document import Document
 from frappe.website.path_resolver import validate_path
 from frappe.website.router import clear_routing_cache
@@ -85,6 +86,75 @@ class Role(Document):
 			user.set_system_user()
 			if user_type != user.user_type:
 				user.save()
+
+
+@frappe.whitelist()
+def duplicate_role(source_name, new_role_name=None):
+	"""
+	Duplicate a role with all its permissions
+
+	Args:
+	        source_name: Source role to copy permissions from
+	        new_role_name: Name for the new role (if creating a new one)
+
+	Returns:
+	        The new role document
+	"""
+
+	frappe.only_for("System Manager")
+
+	if not frappe.db.exists("Role", source_name):
+		frappe.throw(frappe._("Source role {0} does not exist.").format(source_name))
+
+	if frappe.db.exists("Role", new_role_name):
+		frappe.throw(frappe._("Role {0} already exists.").format(new_role_name))
+
+	source_doc = frappe.get_doc("Role", source_name)
+
+	new_doc = frappe.copy_doc(source_doc)
+	new_doc.role_name = new_role_name
+	new_doc.is_custom = 1
+
+	new_doc.insert(ignore_permissions=True)
+
+	copy_role_permissions(source_name, new_doc.name)
+
+	frappe.msgprint(
+		frappe._("Role {0} duplicated successfully from {1}").format(new_role_name, source_name),
+		title=frappe._("Success"),
+		indicator="green",
+		alert=True,
+	)
+
+	return new_doc
+
+
+def copy_role_permissions(source_role, target_role):
+	"""
+	Copy permissions from source role to target role
+
+	Args:
+	        source_role: Role to copy permissions from
+	        target_role: Role to copy permissions to
+	"""
+	from frappe.permissions import rights
+
+	perms = get_permissions(role=source_role)
+	for perm in perms:
+		# First add the basic permission
+		add(perm.parent, target_role, perm.permlevel)
+
+		# Then update each permission right
+		for right in rights:
+			if perm.get(right):
+				update(
+					perm.parent,
+					target_role,
+					perm.permlevel,
+					right,
+					perm.get(right),
+					if_owner=perm.get("if_owner", 0),
+				)
 
 
 def get_info_based_on_role(role, field="email", ignore_permissions=False):
