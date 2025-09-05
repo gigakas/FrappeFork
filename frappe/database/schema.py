@@ -1,7 +1,9 @@
+import json
+import os
 import re
 
 import frappe
-from frappe import _
+from frappe import _, scrub
 from frappe.utils import cint, cstr, flt
 from frappe.utils.defaults import get_not_null_defaults
 
@@ -10,44 +12,61 @@ SPECIAL_CHAR_PATTERN = re.compile(r"[\W]", flags=re.UNICODE)
 
 VARCHAR_CAST_PATTERN = re.compile(r"varchar\(([\d]+)\)")
 
-def is_link_doctype_autoincrement(doctype):
 
+def is_autoincrement_doctype(doctype: str) -> bool:
+	"""Return True if the given DocType's autoname is 'autoincrement'.
+	Works even during installs/migrations when the DocType may not be in DB yet.
+	"""
+	if not doctype:
+		return False
+
+	# 1) Try live metadata (fast path)
 	try:
-		linkMeta = frappe.get_meta(doctype, False)
-		if linkMeta.get('autoname') == 'autoincrement':
-			return True
+		meta = frappe.get_meta(doctype, cached=False)  # don't rely on cache in migrations
+		val = (meta.autoname or "").strip().lower()
+		return val == "autoincrement"
 	except frappe.DoesNotExistError:
-		import os
-		from frappe.model.sync import get_doc_files
-		from frappe.modules.import_file import read_doc_from_file
-		apps = frappe.get_installed_apps()
-		apps.append(frappe.flags.in_install)		
-		for app_name in apps:
-			for module_name in frappe.local.app_modules.get(app_name) or []:
-				folder = os.path.dirname(frappe.get_module(app_name + "." + module_name).__file__)
-				files=[]
-				files = get_doc_files(files=files, start_path=folder)
+		pass  # fall back to file scan
 
-				l = len(files)
+	# 2) Fall back: scan DocType JSONs in installed apps (pruned)
+	target_base = f"{scrub(doctype)}.json"
 
-				if l:
-					for i, doc_path in enumerate(files):	
-						try:
-							docs = read_doc_from_file(doc_path)
-						except OSError:
-							print(f"{doc_path} missing")
-							return
-												
-						if docs:
-							if not isinstance(docs, list):
-								docs = [docs]
+	# Build a clean list of apps to scan
+	apps = list(frappe.get_installed_apps() or [])
+	inst_app = getattr(frappe.flags, "in_install", None)
+	if isinstance(inst_app, str) and inst_app not in apps:
+		apps.append(inst_app)
 
-							for doc in docs:
-								if "autoname" in doc:									
-									if doc["name"] == doctype and doc["autoname"] == 'autoincrement' :
-										return True
+	for app in apps:
+		try:
+			root = frappe.get_app_path(app)
+		except Exception:
+			continue
+
+		# Walk only paths that could contain doctypes
+		for dirpath, _dirnames, filenames in os.walk(root):
+			# quick prune: only dive into folders that mention "doctype"
+			if "doctype" not in dirpath:
+				continue
+
+			if target_base not in filenames:
+				continue  # nothing matching this doctype name in this folder
+
+			json_path = os.path.join(dirpath, target_base)
+			try:
+				with open(json_path) as f:
+					doc = json.load(f)
+			except OSError:
+				continue
+			except json.JSONDecodeError:
+				continue
+
+			# Validate it's a DocType definition for this exact doctype
+			if isinstance(doc, dict) and doc.get("doctype") == "DocType" and doc.get("name") == doctype:
+				val = (doc.get("autoname") or "").strip().lower()
+				return val == "autoincrement"
+
 	return False
-
 
 
 class InvalidColumnName(frappe.ValidationError):
@@ -242,19 +261,14 @@ class DbColumn:
 		self.unique = unique
 		self.precision = precision
 		self.not_nullable = not_nullable
-		self.linkcolumndatatype = None
 
-		if fieldtype == "Link" and options != "[Select]":				
-			if is_link_doctype_autoincrement(options):
-				self.linkcolumndatatype = 'Long Int'
+		if fieldtype == "Link" and options != "[Select]":
+			if is_autoincrement_doctype(options):
+				self.fieldtype = "Long Int"
 
 	def get_definition(self, for_modification=False):
 		column_def = get_definition(
-			self.fieldtype,
-			precision=self.precision,
-			length=self.length,
-			options=self.options,
-			linkcolumndatatype=self.linkcolumndatatype
+			self.fieldtype, precision=self.precision, length=self.length, options=self.options
 		)
 
 		if not column_def:
@@ -301,7 +315,7 @@ class DbColumn:
 		return column_def
 
 	def build_for_alter_table(self, current_def):
-		column_type = get_definition(self.fieldtype, self.precision, self.length,linkcolumndatatype=self.linkcolumndatatype)
+		column_type = get_definition(self.fieldtype, self.precision, self.length)
 
 		# no columns
 		if not column_type:
@@ -449,11 +463,8 @@ def validate_column_length(fieldname):
 		frappe.throw(_("Fieldname is limited to 64 characters ({0})").format(fieldname))
 
 
-def get_definition(fieldtype, precision=None, length=None, *, options=None,linkcolumndatatype=None):
-	if(linkcolumndatatype) :
-		d = frappe.db.type_map.get(linkcolumndatatype)
-	else:
-		d = frappe.db.type_map.get(fieldtype)
+def get_definition(fieldtype, precision=None, length=None, *, options=None):
+	d = frappe.db.type_map.get(fieldtype)
 
 	if (
 		fieldtype == "Link"
