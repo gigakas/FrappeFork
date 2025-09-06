@@ -1154,8 +1154,8 @@ class BaseDocument:
 						microseconds=db_value.microsecond,
 					)
 
-					#Type cast to str as default value is string for link, but for auto increment it will be int hence type cast to string
-					if df.fieldtype == 'Link':
+					# Type cast to str as default value is string for link, but for auto increment it will be int hence type cast to string
+					if df.fieldtype == "Link":
 						db_value = cstr(db_value)
 
 				if self_value != db_value:
