@@ -262,8 +262,24 @@ class User(Document):
 				self.append("block_modules", {"module": d.module})
 
 	def validate_user_image(self):
-		if self.user_image and len(self.user_image) > 2000:
+		if not self.user_image:
+			return
+
+		if len(self.user_image) > 2000:
 			frappe.throw(_("Not a valid User Image."))
+
+		if self.user_image.startswith("http"):
+			from pydantic import HttpUrl, ValidationError
+
+			try:
+				HttpUrl(self.user_image)
+			except ValidationError:
+				frappe.throw("Invalid URL for user image")
+
+			from requests import head
+
+			if not head(self.user_image).headers.get("Content-Type").startswith("image/"):
+				frappe.throw(_("User Image must be a valid image URL."))
 
 	def on_update(self):
 		# clear new password
