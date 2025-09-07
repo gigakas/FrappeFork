@@ -12,31 +12,42 @@ frappe.ui.form.on("Bulk Update", {
 			};
 		});
 
+		if (frm.doc.document_type) {
+			frm.trigger("document_type");
+		}
+
 		frm.page.set_primary_action(__("Update"), function () {
 			if (!frm.doc.update_value) {
 				frappe.throw(__('Field "value" is mandatory. Please specify value to be updated'));
 			} else {
-				frm.call("bulk_update").then((r) => {
-					let failed = r.message;
-					if (!failed) failed = [];
+				let confirmation_message = __(
+					"Are you sure you want to update <b>{0}</b> to <b>{1}</b> for all records. <br><br> Do you want to continue?",
+					[frm.doc.field, frm.doc.update_value]
+				);
+				frappe.confirm(
+					confirmation_message,
+					() => {
+						frm.call("bulk_update").then((r) => {
+							let failed = r.message || [];
 
-					if (failed.length && !r._server_messages) {
-						frappe.throw(
-							__("Cannot update {0}", [
-								failed.map((f) => (f.bold ? f.bold() : f)).join(", "),
-							])
-						);
-					} else {
-						frappe.msgprint({
-							title: __("Success"),
-							message: __("Updated Successfully"),
-							indicator: "green",
+							if (failed.length) {
+								frappe.throw(
+									__("Cannot update {0}", [
+										failed.map((f) => (f.bold ? f.bold() : f)).join(", "),
+									])
+								);
+							}
+							frappe.msgprint({
+								title: __("Success"),
+								message: __("Updated Successfully"),
+								indicator: "green",
+							});
+							frappe.hide_progress();
+							frm.save();
 						});
-					}
-
-					frappe.hide_progress();
-					frm.save();
-				});
+					},
+					() => {}
+				);
 			}
 		});
 	},

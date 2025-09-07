@@ -314,6 +314,7 @@ export default class BulkOperations {
 			);
 		});
 		const status_regex = /status/i;
+		const numeric_fieldtypes = ["Int", "Float", "Currency", "Percent"];
 
 		const default_field = field_options.find((value) => status_regex.test(value));
 
@@ -341,35 +342,62 @@ export default class BulkOperations {
 				},
 			],
 			primary_action: ({ value }) => {
-				const fieldname = field_mappings[dialog.get_value("field")].fieldname;
-				dialog.disable_primary_action();
+				const field_label = dialog.get_value("field");
+				const fieldname = field_mappings[field_label].fieldname;
+
+				dialog.hide();
 				frappe
 					.call({
-						method: "frappe.desk.doctype.bulk_update.bulk_update.submit_cancel_or_update_docs",
+						method: "frappe.desk.doctype.bulk_update.bulk_update.validate_formula",
 						args: {
 							doctype: this.doctype,
-							freeze: true,
-							docnames: docnames,
-							action: "update",
-							data: {
-								[fieldname]: value || null,
-							},
+							field: fieldname,
+							value: value,
 						},
 					})
-					.then((r) => {
-						let failed = r.message || [];
-
-						if (failed.length && !r._server_messages) {
-							dialog.enable_primary_action();
-							frappe.throw(
-								__("Cannot update {0}", [
-									failed.map((f) => (f.bold ? f.bold() : f)).join(", "),
-								])
-							);
-						}
-						done();
-						dialog.hide();
-						frappe.show_alert(__("Updated successfully"));
+					.then(() => {
+						let confirmation_message = __(
+							"Are you sure you want to update <b>{0}</b> to <b>{1}</b> for <b>{2}</b> record(s). Do you want to continue?",
+							[field_label, value, docnames.length]
+						);
+						frappe.confirm(
+							confirmation_message,
+							() => {
+								dialog.disable_primary_action();
+								frappe
+									.call({
+										method: "frappe.desk.doctype.bulk_update.bulk_update.submit_cancel_or_update_docs",
+										args: {
+											doctype: this.doctype,
+											freeze: true,
+											docnames: docnames,
+											action: "update",
+											data: {
+												[fieldname]: value,
+											},
+										},
+									})
+									.then((r) => {
+										let failed = r.message || [];
+										if (failed.length && !r._server_messages) {
+											dialog.enable_primary_action();
+											frappe.throw(
+												__("Cannot update {0}", [
+													failed
+														.map((f) => (f.bold ? f.bold() : f))
+														.join(", "),
+												])
+											);
+										}
+										done();
+										dialog.hide();
+										frappe.show_alert(__("Updated successfully"));
+									});
+							},
+							() => {
+								dialog.show();
+							}
+						);
 					});
 			},
 			primary_action_label: __("Update {0} records", [docnames.length]),
@@ -398,6 +426,10 @@ export default class BulkOperations {
 			new_df.label = __("Value");
 			new_df.onchange = show_help_text;
 
+			if (numeric_fieldtypes.includes(new_df.fieldtype)) {
+				new_df.fieldtype = "Data";
+			}
+
 			delete new_df.depends_on;
 			dialogObj.replace_field("value", new_df);
 			show_help_text();
@@ -405,12 +437,23 @@ export default class BulkOperations {
 
 		function show_help_text() {
 			let value = dialog.get_value("value");
+			let fieldname = dialog.get_value("field");
+			let fieldtype = field_mappings[fieldname]?.fieldtype;
+
 			if (value == null || value === "") {
-				dialog.set_df_property(
-					"value",
-					"description",
-					__("You have not entered a value. The field will be set to empty.")
-				);
+				if (numeric_fieldtypes.includes(fieldtype)) {
+					dialog.set_df_property(
+						"value",
+						"description",
+						__("Enter a number or formula (e.g. =*2, +10, /3)")
+					);
+				} else {
+					dialog.set_df_property(
+						"value",
+						"description",
+						__("You have not entered a value. The field will be set to empty.")
+					);
+				}
 			} else {
 				dialog.set_df_property("value", "description", "");
 			}

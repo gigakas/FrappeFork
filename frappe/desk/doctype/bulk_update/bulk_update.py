@@ -1,11 +1,13 @@
 # Copyright (c) 2015, Frappe Technologies and contributors
 # License: MIT. See LICENSE
 
+import re
+
 import frappe
 from frappe import _
 from frappe.core.doctype.submission_queue.submission_queue import queue_submission
 from frappe.model.document import Document
-from frappe.utils import cint
+from frappe.utils import cint, flt
 from frappe.utils.scheduler import is_scheduler_inactive
 
 
@@ -24,6 +26,9 @@ class BulkUpdate(Document):
 		limit: DF.Int
 		update_value: DF.SmallText
 	# end: auto-generated types
+
+	def validate(self):
+		validate_formula(self.doctype, self.field, self.update_value)
 
 	@frappe.whitelist()
 	def bulk_update(self):
@@ -90,7 +95,9 @@ def _bulk_action(doctype, docnames, action, data, task_id=None):
 				doc.cancel()
 				message = _("Cancelling {0}").format(doctype)
 			elif action == "update" and not doc.docstatus.is_cancelled():
-				doc.update(data)
+				for field, val in data.items():
+					val = apply_formula(doc, field, val)
+					doc.set(field, val)
 				doc.save()
 				message = _("Updating {0}").format(doctype)
 			else:
@@ -111,3 +118,78 @@ def _bulk_action(doctype, docnames, action, data, task_id=None):
 
 
 from frappe.deprecation_dumpster import show_progress
+
+
+def apply_formula(doc, field, update_value):
+	"""Apply numeric or formula-based updates to a field value.
+
+	Supports:
+	- Plain numbers (e.g. 123, 45.6)
+	- Short formulas (e.g. =+10, =*2, =/3)
+	- Expressions with 'current' (e.g. =(current+20))
+	"""
+
+	if not update_value:
+		return update_value
+
+	if not isinstance(update_value, str):
+		return update_value  # ignore non-string inputs
+
+	update_value = update_value.strip()
+	current_val = flt(doc.get(field) or 0)
+
+	# Allow plain numbers
+	if re.fullmatch(r"-?\d+(\.\d+)?", update_value):
+		return flt(update_value)
+
+	# Formulas must start with '='
+	if not update_value.startswith("="):
+		frappe.throw(
+			_("Invalid input. Please enter a number or a formula (e.g. 123, =+10, =*2, =(current+20))")
+		)
+
+	formula = update_value[1:].strip()
+	if not formula:
+		frappe.throw(_("Formula cannot be empty. Example: =+10, =*2, =(current+20)"))
+
+	if formula[0] in ["+", "-", "*", "/", "%"]:
+		operand_str = formula[1:].strip()
+		if not re.fullmatch(r"-?\d+(\.\d+)?", operand_str):
+			frappe.throw(_("Invalid formula. Example: =+10, =*2, =(current+20)"))
+
+		operand = flt(operand_str)
+
+		if formula[0] == "+":
+			return current_val + operand
+		if formula[0] == "-":
+			return current_val - operand
+		if formula[0] == "*":
+			return current_val * operand
+		if formula[0] == "/":
+			if operand == 0:
+				frappe.throw(_("Division by zero is not allowed"))
+			return current_val / operand
+		if formula[0] == "%":
+			if operand == 0:
+				frappe.throw(_("Modulo by zero is not allowed"))
+			return current_val % operand
+
+	try:
+		return frappe.safe_eval(formula, {"current": current_val})
+	except Exception:
+		frappe.throw(_("Invalid formula. Example: =+10, =*2, =(current+20)"))
+
+
+@frappe.whitelist()
+def validate_formula(doctype: str, field: str, value: str) -> bool:
+	"""Validate a formula"""
+	if not value or not isinstance(value, str):
+		return True
+
+	if value.strip() == "=":
+		frappe.throw(_("Formula cannot be empty. Example: =+10, =*2, =(current+20)"))
+
+	doc = frappe.new_doc(doctype)
+	apply_formula(doc, field, value)
+
+	return True
